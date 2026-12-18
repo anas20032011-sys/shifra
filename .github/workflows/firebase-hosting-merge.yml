@@ -1,0 +1,24 @@
+# ينشر اللعبة على Firebase Hosting عند كل دمج في main.
+# يحتاج سرّ المستودع FIREBASE_SERVICE_ACCOUNT_THECODEGAME_490FF، ويُنشأ تلقائياً بالأمر: firebase init hosting:github
+# دون هذا السر يتجاوز النشر نفسه ولا يفشل.
+name: النشر على Firebase Hosting
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: sa
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THECODEGAME_490FF }}
+        run: echo "ready=$([ -n "$SA" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - if: steps.sa.outputs.ready == 'yes'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THECODEGAME_490FF }}
+          channelId: live
+          projectId: thecodegame-490ff
