@@ -1,25 +1,76 @@
-// قواعد Firestore الكاملة لمشروع لعبة «الشفرة السرية» (thecodegame-490ff)
-// انسخ الملف كله والصقه مكان القواعد الموجودة في Firebase Console ثم اضغط Publish
+// قواعد Firestore لمشروع لعبة «الشفرة السرية» (thecodegame-490ff)
+// تتطلب تفعيل الدخول المجهول (Anonymous) في Firebase Authentication.
+// الفكرة: كل جهاز له هوية مجهولة، ومنشئ المسابقة وحده يتحكم بها،
+// والإجابة والأسئلة المستخدمة في مستند سري لا يقرؤه إلا المنظّم،
+// وكل متسابق يعدّل خانته فقط ولا يغيّر نقاطه، ووقت الجرس من الخادم.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function gpath(code) { return /databases/$(database)/documents/g/$(code); }
+    function hostOf(code) { return get(gpath(code)).data.host; }
+
     match /g/{code} {
-      // اللعبة بلا حسابات: الدخول برمز من ٤ أرقام، والكتابة محصورة في حقول اللعبة وبحجم محدود
-      allow read: if true;
-      allow create, update: if code.matches('^[0-9]{4}$')
-                    && request.resource.data.keys().hasOnly(['phase','round','qn','level','dur','startedAt','emoji','turn','turnName','tried','used','extra','ans','res','turnSec'])
-                    && request.resource.data.emoji is string && request.resource.data.emoji.size() < 2000
-                    && request.resource.data.ans is string && request.resource.data.ans.size() < 300
-                    && request.resource.data.used.size() <= 400 && request.resource.data.extra.size() <= 300
-                    && (!('turnSec' in request.resource.data) || (request.resource.data.turnSec is number && request.resource.data.turnSec >= 3 && request.resource.data.turnSec <= 60));
+      function okGame(d) {
+        return d.keys().hasOnly(['phase','round','qn','level','dur','startedAt','emoji','turn','turnName','tried','used','extra','ans','res','turnSec','host','hostTab','chk'])
+          && d.host is string && d.hostTab is string
+          && d.emoji is string && d.emoji.size() < 2000
+          && d.ans is string && d.ans.size() < 300
+          && d.used.size() == 0 && d.extra.size() == 0
+          && (!('chk' in d) || (d.chk is string && d.chk.size() < 60))
+          && (!('turnSec' in d) || (d.turnSec is number && d.turnSec >= 3 && d.turnSec <= 60));
+      }
+      // قراءة مسابقة برمزها مسموحة للجميع، أما سرد كل المسابقات فممنوع
+      allow get: if true;
+      allow list: if false;
+      allow create: if signed() && code.matches('^[0-9]{4}$')
+                    && request.resource.data.host == request.auth.uid
+                    && okGame(request.resource.data);
+      allow update: if signed() && okGame(request.resource.data) && (
+          // المنظّم يحدّث مسابقته دون تغيير صاحبها
+          (resource.data.host == request.auth.uid && request.resource.data.host == resource.data.host)
+          // أو ينقل التحكم إلى جهاز آخر بمفتاح المنظّم
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['host','hostTab'])
+              && request.resource.data.host == request.auth.uid
+              && exists(/databases/$(database)/documents/g/$(code)/c/$(request.auth.uid))
+              && get(/databases/$(database)/documents/g/$(code)/c/$(request.auth.uid)).data.key
+                 == get(/databases/$(database)/documents/g/$(code)/s/k).data.key));
+
+      // المستند السري: الإجابة الحالية والأسئلة المستخدمة والمضافة ومفتاح المنظّم
+      match /s/{doc} {
+        allow read, write: if signed() && hostOf(code) == request.auth.uid;
+      }
+
+      // طلب فتح اللوحة من جهاز آخر: يكتب الجهاز المفتاح في خانته ولا يقرؤه أحد
+      match /c/{uid} {
+        allow create, update: if signed() && uid == request.auth.uid
+                              && request.resource.data.keys().hasOnly(['key'])
+                              && request.resource.data.key is string && request.resource.data.key.size() < 20;
+      }
+
       match /p/{pid} {
+        function okP(d) {
+          return d.keys().hasOnly(['name','score','bell','bellRound','ans','ansRound','aid'])
+            && d.name is string && d.name.size() > 0 && d.name.size() < 40
+            && d.ans is string && d.ans.size() < 300
+            && d.score is number;
+        }
         allow read: if true;
-        allow create, update: if request.resource.data.keys().hasOnly(['name','score','bell','bellRound','ans','ansRound','aid'])
-                      && request.resource.data.name is string && request.resource.data.name.size() < 40
-                      && request.resource.data.ans is string && request.resource.data.ans.size() < 300
-                      && request.resource.data.score is number;
-        // حذف متسابق من لوحة المنظّم
-        allow delete: if true;
+        // يدخل المتسابق باسمه وبصفر نقاط
+        allow create: if signed() && pid == request.auth.uid
+                      && okP(request.resource.data) && request.resource.data.score == 0
+                      && exists(gpath(code));
+        allow update: if signed() && okP(request.resource.data) && (
+            // المتسابق يعدّل خانته فقط، دون نقاطه، ووقت جرسه هو وقت الخادم
+            (pid == request.auth.uid
+              && request.resource.data.score == resource.data.score
+              && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['bell'])
+                  || request.resource.data.bell == request.time))
+            // المنظّم يغيّر النقاط ودور الجرس فقط
+            || (hostOf(code) == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score','bellRound'])));
+        // المنظّم يحذف متسابقاً، أو يخرج المتسابق بنفسه
+        allow delete: if signed() && (pid == request.auth.uid || hostOf(code) == request.auth.uid);
       }
     }
   }
