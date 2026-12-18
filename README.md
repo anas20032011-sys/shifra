@@ -2,7 +2,7 @@
 
 لعبة جماعية مباشرة: فك الشفرة بالخريطة، اقرع الجرس، وأجب قبل غيرك.
 
-- الموقع: https://thecodegame-490ff.web.app (Firebase Hosting)
+- الموقع: https://shifragame.web.app (Firebase Hosting)
 - `index.html`: اللعبة كاملة في صفحة واحدة.
 - `firestore.rules`: قواعد Firestore لمسار اللعبة `g`، وتُنشر مع الموقع.
 - `firebase.json` و`.firebaserc`: إعداد النشر على Firebase Hosting لمشروع `thecodegame-490ff`.
