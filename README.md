@@ -4,7 +4,8 @@
 
 - الموقع: https://shifragame.web.app (Firebase Hosting)
 - `index.html`: اللعبة كاملة في صفحة واحدة.
-- `firestore.rules`: قواعد Firestore لمسار اللعبة `g`، وتُنشر مع الموقع.
+- `firestore.rules`: قواعد Firestore لمسار اللعبة `g` والتراخيص `lic`، وتُنشر مع الموقع.
+- `functions/`: دالة تفعيل النسخة الكاملة بكود Gumroad.
 - `firebase.json` و`.firebaserc`: إعداد النشر على Firebase Hosting لمشروع `thecodegame-490ff`.
 - `.github/workflows/firebase-hosting-merge.yml`: ينشر الموقع تلقائياً على Firebase عند كل دمج في `main`.
 
@@ -18,11 +19,26 @@
 - التصحيح مرن (الهمزات، التاء المربوطة، «ال»، «ابن/بن»، الخطأ الإملائي البسيط)، والإجابة القريبة يقرر فيها المنظّم خلال 8 ثوانٍ.
 - الصفحة تعمل أيضاً مع القواعد القديمة المفتوحة (وضع توافق) حتى تُنشر القواعد الجديدة.
 
+## النسخة الكاملة (كود تفعيل مدى الحياة)
+
+- **المجانية:** المستوى السهل فقط، وحتى 4 متسابقين، ودون إضافة أسئلة خاصة.
+- **الكاملة:** كل المستويات، والمتسابقون بلا حد، وإضافة الأسئلة. يشتري المنظّم كوداً من Gumroad ويكتبه في «دخول المنظّم» أو في لوحة التحكم.
+- **التحقق:** دالة `activate` في `functions/index.js` تسأل Gumroad عن الكود، ثم تكتب `lic/{uid}` للجهاز. الكود الواحد يعمل على 5 أجهزة، والكود المسترد ثمنه يُرفض.
+- **الحماية:** `firestore.rules` تمنع المستويات الكاملة وإضافة الأسئلة في المسابقة المجانية، ولا يكتب `lic` و`keys` إلا الخادم. حد 4 متسابقين يُطبَّق في الصفحة.
+
+### التجهيز (مرة واحدة)
+
+1. ترقية مشروع Firebase إلى خطة Blaze، لأن الدوال (Cloud Functions) تحتاجها. الاستخدام المتوقع داخل الحد المجاني.
+2. إنشاء منتج في Gumroad وتفعيل خيار «Generate a unique license key per sale».
+3. وضع Product ID في `functions/.env` بعد `GUMROAD_PRODUCT_ID=`، ورابط صفحة المنتج في `PRO_URL` داخل `index.html`.
+4. النشر الكامل: `firebase deploy --project thecodegame-490ff` (الموقع والقواعد والدوال معاً).
+
 ## النشر
 
 ```
 firebase login
-firebase deploy --only hosting,firestore:rules --project thecodegame-490ff
+firebase deploy --project thecodegame-490ff   # الموقع والقواعد والدالة
+firebase deploy --only hosting,firestore:rules --project thecodegame-490ff   # دون الدالة
 firebase init hosting:github   # مرة واحدة: يربط المستودع لينشر تلقائياً بعد كل دمج
 ```
 
