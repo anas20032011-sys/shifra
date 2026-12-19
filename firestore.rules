@@ -9,24 +9,44 @@ service cloud.firestore {
     function signed() { return request.auth != null; }
     function gpath(code) { return /databases/$(database)/documents/g/$(code); }
     function hostOf(code) { return get(gpath(code)).data.host; }
+    // النسخة الكاملة: يكتب مستند lic/{uid} خادمُ التفعيل وحده بعد التحقق من الكود
+    function licensed() { return signed() && exists(/databases/$(database)/documents/lic/$(request.auth.uid)); }
+    function isPro(d) { return d.get('pro', false) == true; }
+
+    match /lic/{uid} {
+      allow get: if signed() && uid == request.auth.uid;
+      allow list, write: if false;
+    }
+    match /keys/{kid} {
+      allow read, write: if false;
+    }
 
     match /g/{code} {
       function okGame(d) {
-        return d.keys().hasOnly(['phase','round','qn','level','dur','startedAt','emoji','turn','turnName','tried','used','extra','ans','res','turnSec','host','hostTab','chk'])
+        return d.keys().hasOnly(['phase','round','qn','level','dur','startedAt','emoji','turn','turnName','tried','used','extra','ans','res','turnSec','host','hostTab','chk','pro'])
           && d.host is string && d.hostTab is string
           && d.emoji is string && d.emoji.size() < 2000
           && d.ans is string && d.ans.size() < 300
           && d.used.size() == 0 && d.extra.size() == 0
           && (!('chk' in d) || (d.chk is string && d.chk.size() < 60))
-          && (!('turnSec' in d) || (d.turnSec is number && d.turnSec >= 3 && d.turnSec <= 60));
+          && (!('turnSec' in d) || (d.turnSec is number && d.turnSec >= 3 && d.turnSec <= 60))
+          && (!('pro' in d) || d.pro is bool);
+      }
+      // المسابقة المجانية على المستوى السهل فقط، ولا تصبح كاملة إلا بجهاز مفعّل
+      function okPro(n, o) {
+        return (isPro(n) == isPro(o) || (isPro(n) && licensed()))
+          && (isPro(n) || n.level == 'easy' || n.level == o.level);
       }
       // قراءة مسابقة برمزها مسموحة للجميع، أما سرد كل المسابقات فممنوع
       allow get: if true;
       allow list: if false;
       allow create: if signed() && code.matches('^[0-9]{4}$')
                     && request.resource.data.host == request.auth.uid
-                    && okGame(request.resource.data);
-      allow update: if signed() && okGame(request.resource.data) && (
+                    && okGame(request.resource.data)
+                    && (!isPro(request.resource.data) || licensed())
+                    && (isPro(request.resource.data) || request.resource.data.level == 'easy');
+      allow update: if signed() && okGame(request.resource.data)
+                    && okPro(request.resource.data, resource.data) && (
           // المنظّم يحدّث مسابقته دون تغيير صاحبها
           (resource.data.host == request.auth.uid && request.resource.data.host == resource.data.host)
           // أو ينقل التحكم إلى جهاز آخر بمفتاح المنظّم
@@ -37,8 +57,13 @@ service cloud.firestore {
                  == get(/databases/$(database)/documents/g/$(code)/s/k).data.key));
 
       // المستند السري: الإجابة الحالية والأسئلة المستخدمة والمضافة ومفتاح المنظّم
+      // إضافة أسئلة خاصة متاحة في النسخة الكاملة فقط
       match /s/{doc} {
-        allow read, write: if signed() && hostOf(code) == request.auth.uid;
+        allow read: if signed() && hostOf(code) == request.auth.uid;
+        allow write: if signed() && hostOf(code) == request.auth.uid
+                     && (isPro(get(gpath(code)).data)
+                         || request.resource.data.get('extra', []).size() == 0
+                         || (resource != null && request.resource.data.get('extra', []) == resource.data.get('extra', [])));
       }
 
       // طلب فتح اللوحة من جهاز آخر: يكتب الجهاز المفتاح في خانته ولا يقرؤه أحد
